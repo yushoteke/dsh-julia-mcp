@@ -4,26 +4,11 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
+import { isDirectJuliaCall, juliaGuardMessage } from './guard.js'
+
 export const name = 'kaimon-julia'
 
-/** Prompt guidance is the reason this plugin needs the system-prompt registry. */
-export const inject = ['systemPrompt']
-
 const DEFAULT_STARTUP_TIMEOUT_MS = 30_000
-
-const GUIDANCE = `## Julia development with Kaimon
-
-Kaimon MCP tools are the preferred way to run Julia in this environment. Prefer the Kaimon tools named \`mcp__kaimon__*\` unless it is absolutely critical to run a fresh \`julia\` process from bash. Using Kaimon is typically about 7x faster than calling \`julia\` from bash, because packages and compiled methods stay warm.
-
-1. Reuse an existing session. Do not be afraid to "disturb" a shared session; the exception is the final verification phase, where you may want to prove that the work also runs standalone with a fresh \`julia --project\` process.
-2. If no session is connected, or the existing session's state would conflict, start a fresh session for this turn: call \`mcp__kaimon__start_session\` with the project root (the directory containing \`Project.toml\`) and \`private=true\`, and remember the returned \`ses\` key. The private session belongs to this turn/agent and is safe to use without disturbing others.
-3. Run expressions with \`mcp__kaimon__ex\`, passing the code in \`e\` and the session key in \`ses\`. Packages already loaded and methods already compiled in that session stay warm for later calls.
-4. Pass \`mt=true\` to \`mcp__kaimon__ex\` for GLMakie, rendering, or other main-thread-only code.
-5. Use \`mcp__kaimon__run_tests\` for test runs and \`mcp__kaimon__check_tests\` to collect background results. Avoid starting a fresh Julia process for each iterative check; use a clean \`julia --project\` process only for final validation when a clean environment matters.
-6. If a session is stale, use \`mcp__kaimon__manage_repl\` with \`command="restart"\`.
-7. Running a fresh \`julia\` from bash is still allowed when there is a good reason (final standalone verification, crash isolation, or Kaimon being genuinely unable to run the code); treat it as the exception, not the default.
-
-If the \`mcp__kaimon__*\` tools are not in your tool list, fall back to the normal tools and tell the user the Kaimon connection needs attention.`
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -68,7 +53,6 @@ function resolveOptions(config = {}) {
   return {
     autoStart: config.autoStart !== false,
     manageProjects: config.manageProjects !== false,
-    injectGuidance: config.injectGuidance !== false,
     startupTimeoutMs: Number.isFinite(config.startupTimeoutMs) && config.startupTimeoutMs > 0
       ? config.startupTimeoutMs
       : DEFAULT_STARTUP_TIMEOUT_MS,
@@ -115,7 +99,7 @@ async function probeKaimon(port, apiKey) {
         params: {
           protocolVersion: '2025-06-18',
           capabilities: {},
-          clientInfo: { name: 'dsh-julia-mcp', version: '0.1.0' },
+          clientInfo: { name: 'dsh-julia-mcp', version: '0.2.0' },
         },
       }),
       signal: AbortSignal.timeout(2500),
@@ -406,6 +390,32 @@ function agentProjectRoot(agent, ctx) {
   return cwd ? findJuliaProjectRoot(cwd) : undefined
 }
 
+function kaimonToolsAvailable(exec) {
+  if (!exec?.agent || typeof exec.toolSet?.view !== 'function') return false
+  try {
+    const tools = exec.toolSet.view(exec.agent)
+    if (!tools) return false
+    for (const name of tools.keys()) {
+      if (name.startsWith('mcp__kaimon__')) return true
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
+function installJuliaGuard(ctx) {
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    if (exec.name !== 'bash' && exec.name !== 'pwsh') return next()
+    const command = exec.arguments?.command
+    if (typeof command !== 'string' || !isDirectJuliaCall(command)) return next()
+    if (!kaimonToolsAvailable(exec)) return next()
+
+    const projectRoot = agentProjectRoot(exec.agent, ctx)
+    return { kind: 'deny', reason: juliaGuardMessage(projectRoot) }
+  })
+}
+
 async function addAgentProject(agent, ctx, options, paths, logger) {
   if (!options.manageProjects) return
   const root = agentProjectRoot(agent, ctx)
@@ -418,13 +428,7 @@ export async function apply(ctx, config = {}) {
   const paths = resolveKaimonPaths()
   const logger = ctx.logger
 
-  if (options.injectGuidance) {
-    ctx.systemPrompt.section({
-      name: 'tool:kaimon-julia',
-      order: ctx.systemPrompt.getSectionOrder('MCP_SERVERS') + 1,
-      text: GUIDANCE,
-    })
-  }
+  installJuliaGuard(ctx)
 
   if (options.manageProjects) {
     ctx.on('agent/created', async ({ agent }) => {

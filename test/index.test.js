@@ -197,36 +197,90 @@ test('reports an unconfigured Kaimon without starting anything', async (t) => {
   assert.match(entries.warn[0].message, /not configured/)
 })
 
-test('apply injects the Kaimon guidance section', async (t) => {
-  const root = await tempDir(t)
-  const previousConfig = process.env.KAIMON_CONFIG_DIR
-  const previousCache = process.env.KAIMON_CACHE_DIR
-  t.after(() => {
-    if (previousConfig === undefined) delete process.env.KAIMON_CONFIG_DIR
-    else process.env.KAIMON_CONFIG_DIR = previousConfig
-    if (previousCache === undefined) delete process.env.KAIMON_CACHE_DIR
-    else process.env.KAIMON_CACHE_DIR = previousCache
-  })
-  process.env.KAIMON_CONFIG_DIR = path.join(root, 'missing-config')
-  process.env.KAIMON_CACHE_DIR = path.join(root, 'cache')
-
-  const sections = []
+function guardContext(t) {
+  const handlers = new Map()
   const ctx = {
     logger: { info() {}, warn() {} },
-    systemPrompt: {
-      getSectionOrder: () => 10,
-      section: (section) => sections.push(section),
-    },
     get: () => undefined,
-    on: () => {},
+    on: (event, listener) => handlers.set(event, listener),
   }
+  return {
+    ctx,
+    handlers,
+    async applyGuard() {
+      await apply(ctx, { autoStart: false, manageProjects: false })
+      return handlers.get('tools/pre-execute')
+    },
+  }
+}
 
-  await apply(ctx, { autoStart: false, manageProjects: false, injectGuidance: true })
+function toolSetWith(names) {
+  return { view: () => new Map(names.map((name) => [name, {}])) }
+}
 
-  assert.equal(sections.length, 1)
-  assert.equal(sections[0].name, 'tool:kaimon-julia')
-  assert.match(sections[0].text, /mcp__kaimon__/)
-  assert.match(sections[0].text, /start_session/)
+test('apply registers a pre-execute guard that denies direct Julia calls', async (t) => {
+  const { applyGuard } = guardContext(t)
+  const handler = await applyGuard()
+  assert.equal(typeof handler, 'function')
+
+  let nextCalled = false
+  const decision = await handler({
+    name: 'bash',
+    arguments: { command: 'julia --project=. test.jl' },
+    agent: { id: 'agent-1' },
+    toolSet: toolSetWith(['bash', 'mcp__kaimon__ex']),
+  }, async () => {
+    nextCalled = true
+    return { kind: 'allow' }
+  })
+
+  assert.equal(decision.kind, 'deny')
+  assert.equal(nextCalled, false)
+  assert.match(decision.reason, /All Julia calls will be intercepted/)
+  assert.match(decision.reason, /manage_repl\(command="restart"/)
+  assert.match(decision.reason, /start_session/)
+})
+
+test('the guard allows non-Julia commands', async (t) => {
+  const { applyGuard } = guardContext(t)
+  const handler = await applyGuard()
+
+  const decision = await handler({
+    name: 'bash',
+    arguments: { command: 'grep -rn "julia" src' },
+    agent: { id: 'agent-1' },
+    toolSet: toolSetWith(['bash', 'mcp__kaimon__ex']),
+  }, async () => ({ kind: 'allow' }))
+
+  assert.equal(decision.kind, 'allow')
+})
+
+test('the guard allows Julia calls when Kaimon tools are not admitted', async (t) => {
+  const { applyGuard } = guardContext(t)
+  const handler = await applyGuard()
+
+  const decision = await handler({
+    name: 'bash',
+    arguments: { command: 'julia --project=. test.jl' },
+    agent: { id: 'agent-1' },
+    toolSet: toolSetWith(['bash', 'read']),
+  }, async () => ({ kind: 'allow' }))
+
+  assert.equal(decision.kind, 'allow')
+})
+
+test('the guard ignores non-shell tools', async (t) => {
+  const { applyGuard } = guardContext(t)
+  const handler = await applyGuard()
+
+  const decision = await handler({
+    name: 'read',
+    arguments: { command: 'julia --project=. test.jl' },
+    agent: { id: 'agent-1' },
+    toolSet: toolSetWith(['bash', 'mcp__kaimon__ex', 'read']),
+  }, async () => ({ kind: 'allow' }))
+
+  assert.equal(decision.kind, 'allow')
 })
 
 test('the package is a publishable DSH bundle', async () => {
@@ -237,6 +291,8 @@ test('the package is a publishable DSH bundle', async () => {
   assert.equal(manifest.private, undefined)
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.match(manifest.engines.dsh, />=/)
+  assert.ok(manifest.files.includes('guard.js'))
   await readFile(path.join(root, manifest.dsh.bundle.patch), 'utf8')
   await readFile(path.join(root, 'index.js'), 'utf8')
+  await readFile(path.join(root, 'guard.js'), 'utf8')
 })

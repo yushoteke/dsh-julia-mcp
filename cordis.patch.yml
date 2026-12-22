@@ -4,7 +4,6 @@
       config:
         autoStart: true
         manageProjects: true
-        injectGuidance: true
         startupTimeoutMs: 30000
         kaimonCommand: ''
     - id: mcp-kaimon

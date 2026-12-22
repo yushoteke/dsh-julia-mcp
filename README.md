@@ -10,10 +10,17 @@ With the bundle enabled, two things happen:
    from `~/.config/kaimon/config.json`. If nothing is listening on that port, it
    launches `kaimon --headless` detached and waits for the MCP endpoint. If
    Kaimon is already running (for example, your own TUI), it reuses it.
-2. **Agents are guided to Kaimon.** The bundle registers the MCP server as
-   `kaimon` (tools `mcp__kaimon__*`) and adds a system-prompt section telling
-   the agent to prefer `start_session` / `ex` / `run_tests` over spawning a
-   fresh `julia` process for every check.
+2. **Direct Julia shell calls are intercepted.** The bundle registers the MCP
+   server as `kaimon` (tools `mcp__kaimon__*`) and adds a `tools/pre-execute`
+   guard. When Kaimon's tools are available to the agent's step, `bash` and
+   `pwsh` calls that invoke Julia are denied before they run. The agent is told
+   to use the Kaimon tools instead.
+
+The guard is used instead of a system-prompt instruction because prompt-only
+guidance can fade in long sessions. It intercepts the command at the point of
+execution. The guard only fires while `mcp__kaimon__*` tools are admitted for
+the step; if Kaimon is unavailable, direct shell calls are left alone so the
+agent is not locked out.
 
 It also adds the current Julia project to Kaimon's allowed-projects list
 (`~/.config/kaimon/projects.json`) when needed, so `start_session` works
@@ -56,31 +63,47 @@ approval. To pin the exact code you install, append a commit SHA:
 dsh plugin --profile <profile> add /absolute/path/to/dsh-julia-mcp
 ```
 
+## Interception
+
+When the agent tries to run a shell command that starts Julia, the `bash` or
+`pwsh` call is denied with a message like:
+
+> All Julia calls will be intercepted. Use the Kaimon tools instead of invoking
+> `julia` from bash or PowerShell. Start or reuse a session with
+> `mcp__kaimon__start_session(project_path="...")`, then run the code with
+> `mcp__kaimon__ex` or `mcp__kaimon__run_tests`. If you need to test on a fresh
+> Julia session, use
+> `mcp__kaimon__manage_repl(command="restart", session="<key>")`. Restart clears
+> Julia state and preserves the session key.
+
+The guard detects common direct forms: absolute `julia` paths, custom
+`julia-*` launchers, environment assignments, wrappers such as `env`,
+`timeout`, `nohup`, `sudo`, `xargs`, and `watch`, nested `bash -c` or
+`pwsh -Command` scripts, and command substitutions. It ignores mentions of
+"julia" in arguments, such as `grep` or `echo`, and heredoc bodies.
+
+It does not intercept indirect execution, such as Julia started by `make` or by
+a shell script that the command runs. Those cases are outside this guard's
+scope.
+
+### Fresh sessions
+
+Kaimon's `start_session` reuses a running session for the same project. To get
+a clean Julia state for testing, call:
+
+```text
+mcp__kaimon__manage_repl(command="restart", session="<key>")
+```
+
+Restart clears all Julia state and preserves the session key. Use
+`mcp__kaimon__start_session(project_path="...", private=true)` only when you
+need your own session; it returns that same private session on later calls.
+
 ## Toggle
 
 Turn the **Kaimon Julia sessions** bundle on or off on the Plugins page.
-Turning it off removes the MCP tools and the guidance from new agent steps. It
-does not terminate a Kaimon server that may still be hosting live Julia
-sessions.
-
-## Session policy
-
-The injected guidance tells agents to:
-
-- **Prefer Kaimon** unless it is absolutely critical to run a fresh `julia`
-  process from bash. Kaimon is typically about 7x faster than calling `julia`
-  from bash because packages and compiled methods stay warm.
-- **Reuse existing sessions, and do not be afraid to "disturb" a shared
-  session.** The exception is the final verification phase, where proving that
-  the work also runs standalone with a fresh `julia --project` process is
-  valuable.
-- **Start a fresh private Kaimon session for the turn** when no session is
-  connected or the existing state would conflict:
-  `mcp__kaimon__start_session(..., private=true)`. A private session belongs to
-  that turn/agent and is safe to use without disturbing others.
-- **Still allow a fresh bash `julia`** for final standalone verification, crash
-  isolation, or when Kaimon genuinely cannot run the code. It is the exception,
-  not the default.
+Turning it off removes the MCP tools and the interception guard. It does not
+terminate a Kaimon server that may still be hosting live Julia sessions.
 
 ## Configuration
 
@@ -90,7 +113,6 @@ The `kaimon-julia` row accepts:
 | --- | --- | --- |
 | `autoStart` | `true` | Launch `kaimon --headless` when the configured port is closed. |
 | `manageProjects` | `true` | Add the current session project to Kaimon's allowed projects. |
-| `injectGuidance` | `true` | Add the Julia/Kaimon system-prompt section. |
 | `startupTimeoutMs` | `30000` | How long to wait for a launched Kaimon to listen. |
 | `kaimonCommand` | auto | Explicit path or command for launching Kaimon. |
 | `projectPaths` | `[]` | Extra Julia project roots to allow without waiting for a session. |
@@ -100,8 +122,9 @@ are not cut off at the default 60 seconds.
 
 ## Development
 
-The bundle lives in `index.js`; `cordis.patch.yml` inserts the plugin row and
-the Kaimon MCP client. There is no build step.
+The bundle lives in `index.js`; `guard.js` contains the shell-command detector,
+and `cordis.patch.yml` inserts the plugin row and the Kaimon MCP client. There
+is no build step.
 
 ```sh
 npm test

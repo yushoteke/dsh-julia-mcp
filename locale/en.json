@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Kaimon Julia sessions",
-    "description": "Starts Kaimon when needed and guides agents to use its persistent Julia MCP session instead of spawning fresh julia processes for iterative checks."
+    "description": "Starts Kaimon when needed and intercepts direct Julia shell calls so agents use its persistent Julia MCP session instead of spawning fresh julia processes."
   }
 }
