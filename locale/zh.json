@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kaimon Julia 会话",
+    "description": "按需启动 Kaimon，并引导智能体使用其持久 Julia MCP 会话，而不是为每次迭代检查启动新的 julia 进程。"
+  }
+}
