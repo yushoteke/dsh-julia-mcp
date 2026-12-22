@@ -74,7 +74,10 @@ When the agent tries to run a shell command that starts Julia, the `bash` or
 > `mcp__kaimon__ex` or `mcp__kaimon__run_tests`. If you need to test on a fresh
 > Julia session, use
 > `mcp__kaimon__manage_repl(command="restart", session="<key>")`. Restart clears
-> Julia state and preserves the session key.
+> Julia state and preserves the session key. If an `ex` call promotes to a
+> background job, wait with
+> `mcp__kaimon__check_eval(eval_id="<id>", timeout=<seconds>)` instead of
+> polling; the default wait is 30s and the maximum is 600s.
 
 The guard detects common direct forms: absolute `julia` paths, custom
 `julia-*` launchers, environment assignments, wrappers such as `env`,
@@ -99,6 +102,31 @@ Restart clears all Julia state and preserves the session key. Use
 `mcp__kaimon__start_session(project_path="...", private=true)` only when you
 need your own session; it returns that same private session on later calls.
 
+### Long-running evals
+
+`mcp__kaimon__ex` promotes a computation that runs past 30 seconds to a
+background job and returns an eval ID. Wait for it with:
+
+```text
+mcp__kaimon__check_eval(eval_id="<id>", timeout=300)
+```
+
+`check_eval` blocks until the job finishes or the timeout expires, returns early
+on completion, and defaults to a 30-second wait. Pass `timeout=0` to check
+without waiting. The maximum wait is 600 seconds, so the Kaimon MCP client
+timeout is set to 11 minutes. This needs a Kaimon build with the blocking
+`check_eval` change (the `dsh-check-eval-wait` branch used by this setup); with
+older Kaimon builds the call returns immediately.
+
+### PTC for long Julia sessions
+
+DSH's PTC agent preset exposes only `run_code`; all tools, including Kaimon's
+MCP tools, are callable from that program. This keeps nested Kaimon results out
+of the model context and avoids one model turn per probe, which is the main
+defense against quadratic context growth in long sessions. PTC is per-agent, so
+start the session with the PTC preset; this plugin cannot force a native session
+to use PTC only for Kaimon.
+
 ## Toggle
 
 Turn the **Kaimon Julia sessions** bundle on or off on the Plugins page.
@@ -117,8 +145,8 @@ The `kaimon-julia` row accepts:
 | `kaimonCommand` | auto | Explicit path or command for launching Kaimon. |
 | `projectPaths` | `[]` | Extra Julia project roots to allow without waiting for a session. |
 
-The MCP row uses a 10-minute tool-call timeout so long evals and test suites
-are not cut off at the default 60 seconds.
+The MCP row uses an 11-minute tool-call timeout so a blocking `check_eval` wait
+of up to 600 seconds is not cut off at the default 60 seconds.
 
 ## Development
 

@@ -99,7 +99,7 @@ async function probeKaimon(port, apiKey) {
         params: {
           protocolVersion: '2025-06-18',
           capabilities: {},
-          clientInfo: { name: 'dsh-julia-mcp', version: '0.2.0' },
+          clientInfo: { name: 'dsh-julia-mcp', version: '0.3.0' },
         },
       }),
       signal: AbortSignal.timeout(2500),

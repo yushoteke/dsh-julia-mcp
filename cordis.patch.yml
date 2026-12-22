@@ -14,7 +14,7 @@
         url: !!js '(() => { try { const fs = process.getBuiltinModule("node:fs"), p = process.getBuiltinModule("node:path"), home = process.env.HOME || process.env.USERPROFILE || "", dir = process.env.KAIMON_CONFIG_DIR || (process.platform === "win32" ? p.join(process.env.APPDATA || p.join(home, "AppData", "Roaming"), "Kaimon") : p.join(process.env.XDG_CONFIG_HOME || p.join(home, ".config"), "kaimon")), c = JSON.parse(fs.readFileSync(p.join(dir, "config.json"), "utf8")); return "http://127.0.0.1:" + (c.port || 2828) + "/mcp"; } catch { return "http://127.0.0.1:" + (process.env.KAIMON_PORT || 2828) + "/mcp"; } })()'
         headers:
           Authorization: !!js '(() => { try { const fs = process.getBuiltinModule("node:fs"), p = process.getBuiltinModule("node:path"), home = process.env.HOME || process.env.USERPROFILE || "", dir = process.env.KAIMON_CONFIG_DIR || (process.platform === "win32" ? p.join(process.env.APPDATA || p.join(home, "AppData", "Roaming"), "Kaimon") : p.join(process.env.XDG_CONFIG_HOME || p.join(home, ".config"), "kaimon")), c = JSON.parse(fs.readFileSync(p.join(dir, "config.json"), "utf8")); return "Bearer " + ((c.api_keys || [])[0] || process.env.KAIMON_API_KEY || ""); } catch { return "Bearer " + (process.env.KAIMON_API_KEY || ""); } })()'
-        toolCallTimeoutMs: 600000
+        toolCallTimeoutMs: 660000
         startupTimeoutMs: 15000
         failOnStartupError: false
         reconnect:

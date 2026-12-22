@@ -587,6 +587,7 @@ export function juliaGuardMessage(projectRoot) {
     'All Julia calls will be intercepted. Use the Kaimon tools instead of invoking `julia` from bash or PowerShell.',
     `Start or reuse a session with \`${session}\`, then run the code with \`mcp__kaimon__ex\` or \`mcp__kaimon__run_tests\`.`,
     'If you need to test on a fresh Julia session, use `mcp__kaimon__manage_repl(command="restart", session="<key>")`. Restart clears Julia state and preserves the session key.',
+    'If an `ex` call promotes to a background job, wait with `mcp__kaimon__check_eval(eval_id="<id>", timeout=<seconds>)` instead of polling; the default wait is 30s and the maximum is 600s.',
     'Do not retry the shell command. If the Kaimon tools fail, report the error instead of falling back to a shell `julia` process.',
   ].join('\n')
 }

@@ -1,6 +1,6 @@
 {
   "name": "dsh-julia-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "DeepSeek Harness plugin that starts Kaimon on demand and intercepts direct Julia shell calls so agents use its persistent Julia MCP session instead of spawning fresh julia processes.",
   "type": "module",
   "main": "./index.js",

@@ -74,4 +74,6 @@ test('builds a corrective message with the restart path', () => {
   assert.match(message, /fresh Julia session/)
   assert.match(message, /manage_repl\(command="restart"/)
   assert.match(message, /preserves the session key/)
+  assert.match(message, /check_eval\(eval_id="<id>", timeout=<seconds>\)/)
+  assert.match(message, /default wait is 30s/)
 })
